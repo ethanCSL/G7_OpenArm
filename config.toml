@@ -1,0 +1,102 @@
+[general]
+debugging = true
+head_enabled = false
+control_mode = "arm-only" # wbc, arm-only, base-only, left/right-arm, left/right-arm-only
+initial_pos = [-0.301, 0.0, 0.0, -2.268, 0.0, 0.0, -0.931] # TCP ~0.31 m ahead, 0.75 m high, pitched 30 deg down (J4 keeps 10 deg margin)
+initial_gripper = 0.0 # normalized openness: 0.010=closed, 1.0=open
+
+[dds]
+# Optional deployment overrides for g7_openarm_config/config.py.
+# domain_id = 0
+# The network card of each computer is in network.yaml.
+# Unicast DDS, no multicast: the robot-LAN address of every computer on the
+# robot domain, this one's included (controller 192.168.0.101, Thor
+# 192.168.0.102). Both computers must list them, or they do not find each
+# other. [] = multicast (the unitree default). Never used on "lo" (simulation).
+# Override per run: G7_DDS_PEERS="a,b", or G7_DDS_PEERS=none for multicast.
+peers = ["192.168.0.101", "192.168.0.102"]
+
+[hardware]
+hz = 100.0
+imu_hz = 100.0
+base_can = "can_base"
+left_arm_can = "can_left"
+right_arm_can = "can_right"
+can_fd = true
+can_restart_ms = 100 # ms after a bus-off before the kernel restarts the CAN controller; 0 = stays off until relaunch
+# base ids: [FL, FLW, FR, FRW, RL, RLW, RR, RRW]
+base_ids            = [ 0x01, 0x05, 0x02, 0x06, 0x03, 0x07, 0x04, 0x08 ]
+base_direction      = [ -1.0,  1.0, -1.0, -1.0, -1.0,  1.0, -1.0, -1.0 ]
+left_arm_direction  = [ -1.0, -1.0,  1.0, -1.0,  1.0, -1.0, -1.0,  1.0, -1.0 ] # index -1 -> camera pitch 
+left_arm_offset     = [ -0.038720, -0.029946, -0.025750, 0.060431, 0.033379, -0.041009, 0.114263, 0.000000, -0.967000 ]
+right_arm_direction = [  1.0,  1.0,  1.0, -1.0,  1.0, -1.0,  1.0,  1.0, 1.0 ] # index -1 -> camera yaw
+right_arm_offset    = [ -0.035668, 0.011410, -0.071355, 0.000191, 0.078012, 0.013948, -0.003243, 0.000000, 0.059700 ]
+# Calibrated physical gripper motor positions [rad].
+left_gripper_open   = -1.4139
+left_gripper_close  =  0.0307
+right_gripper_open  = -2.8433
+right_gripper_close = -1.4021
+# rt/lowcmd link to the controller computer
+cmd_timeout      = 0.05 # s without a new rt/lowcmd before the wheels stop and the joints hold
+resume_tolerance = 0.2  # rad, largest arm joint error a command may have when it starts or resumes moving the arms
+arm_ignore_missing_ids = [ 0x09 ] # arm motors whose missing feedback is not a motor loss (0x09: head camera pitch/yaw, not even asked while head_enabled = false)
+
+[optitrack]
+# mocap4ros2 OptiTrack driver: its /pose_stamped/<body> topics are read over DDS (scripts/optitrack.py)
+domain_id = 23                # ROS_DOMAIN_ID of the driver
+interface = ""                # NIC for that domain; "" lets CycloneDDS pick
+topic_prefix = "pose_stamped"
+base_body  = "base_link"      # Motive rigid body on the base
+left_body  = "openarm_left"   # on the left end effector
+right_body = "openarm_right"  # on the right end effector
+
+[lowlevel]
+hz = 100.0
+natural_frequency = [ 3.5, 3.5, 3.0, 3.0, 6.0, 6.0, 6.0 ] # Hz
+damping_ratio = [ 0.8, 0.8, 0.8, 0.8, 0.9, 0.9, 0.9 ]
+wbclowcmd_timeout = 0.05 # seconds before stale WBC velocity requests are stopped
+wbclowcmd_give_up = 0.5 # s without a WBC command before it takes a new `wbc start`; until then the next command goes on (0.05: at once)
+lowstate_timeout = 0.05 # s without a new rt/lowstate before the lowlevel stops sending rt/lowcmd
+pose_max_speed = 0.2 # rad/s, joint speed of the console's `pose` moves (at most 0.3)
+base_max_velocity     = [ 0.30, 0.30, 0.50 ] # m/s, m/s, rad/s
+base_max_acceleration = [ 0.50, 0.50, 1.30 ] # m/s^2, m/s^2, rad/s^2
+base_max_jerk         = [ 2.50, 2.50, 6.50 ] # m/s^3, m/s^3, rad/s^3
+
+[state_estimator]
+hz = 100.0
+
+[wbc]
+hz = 100.0
+
+[mujoco]
+hz = 500.0
+imu_hz = 100.0
+target_hz = 50.0
+fps = 60.0
+
+[monitor]
+hz = 1.0
+
+[hommi]
+hz = 20.0 # HoMMI dataset/control frequency (60 Hz data, down_sample_steps=3)
+device = "cuda:0"
+camera_fps = 30
+camera_timeout_ms = 1000
+# Which camera is where, and whether the head is a D435i or a ZED 2: cameras.yaml.
+latency_compensation = true
+inference_precision = "fp16"
+inference_backend = "tensorrt" # "tensorrt" or "torch"
+trajectory_speed = 0.1 # playback speed of predicted action chunks (1.0 = as trained, 0.5 = half speed)
+color_correction = true # lock camera WB + match dataset colors (calibration/camera_color.json, scripts/fit_camera_color.py)
+
+[vr]
+hz = 50.0 # Target
+start_from_hands = true # `wbc start` begins where the hands are; false: they first move to where they hang at joint zero
+
+[natnet]
+server_ip = "127.0.0.1"   # Motive PC
+local_ip = "127.0.0.1"    # this PC, on the Motive network
+# Motive rigid body names -> rt/mocap fields
+base_link = "base_link"
+left_target = "left_target"
+right_target = "right_target"
