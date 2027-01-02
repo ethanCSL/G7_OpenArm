@@ -63,9 +63,14 @@ def convert(args: argparse.Namespace) -> None:
 
 def upload(args: argparse.Namespace) -> None:
     """One task, one dataset. Ends with AGAIN when it may work later."""
+    from huggingface_hub.utils import disable_progress_bars
+
     from g7_openarm_monitor.task import settings
 
     from . import hub, publish
+
+    if args.console:  # the page has its own words for it, and every step would be a line there
+        disable_progress_bars()
 
     def tell(state: str, **more: Any) -> None:
         if args.console:

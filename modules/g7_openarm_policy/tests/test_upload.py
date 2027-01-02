@@ -65,6 +65,7 @@ def run(tmp_path, hub, recordings):
         command += ["--console", "--account=me", *more]
         done = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
         assert done.returncode == code, done.stdout + done.stderr
+        assert "%|" not in done.stdout + done.stderr  # progress bars would fill the page
         said = [line for line in done.stdout.splitlines() if line.startswith("status ")]
         return [json.loads(line.removeprefix("status ")) for line in said]
 

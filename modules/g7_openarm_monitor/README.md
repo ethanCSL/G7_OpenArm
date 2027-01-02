@@ -441,7 +441,7 @@ uv run scripts/task_monitor.py export logs/recordings/*.npz --out today.html
 
 ## 還沒做的事
 
-- 上傳只對假的 Hugging Face 試過，還沒有用真的帳號傳過。
+- 上傳用真的帳號試過，機器人是假的。還沒有在實機收完一輪後自動上傳過。
 - 三台相機同時接上，以及 ZED 2，都還沒有試過。
 - 在頁面上選相機，實機上只接一台 D435i 試過旋轉和改回，還沒有用三台互換位置。
 - 從頁面啟動 Thor 上的 `real_robot.py` 只用假的 Thor 試過，相機程式在實機上啟動和停止過。
