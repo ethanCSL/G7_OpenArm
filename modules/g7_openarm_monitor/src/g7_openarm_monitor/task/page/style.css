@@ -558,12 +558,19 @@ svg text {
   padding: 0 1px;
   font-size: 13px;
 }
-#settings .check input {
-  flex: none;
-  width: 16px;
-  height: 16px;
+#settings #who {
+  flex-wrap: wrap;
+  gap: 5px 6px;
 }
-#settings .check[hidden] {
+#who .chip {
+  flex: none;
+}
+#settings #who-note {
+  display: block;
+  margin: 0 0 3px;
+  white-space: normal;
+}
+#settings .wide[hidden] {
   display: none;
 }
 #hint code {

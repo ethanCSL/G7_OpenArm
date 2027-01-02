@@ -92,7 +92,7 @@ function drawCollect() {
   if (idle && !message && !last) lines.push("每次存一個檔，按鍵同 LeRobot");
   const dark = unfilmed(session);
   if (dark) lines.push(`<span class="warn">${ICONS.warning}${esc(dark)}</span>`);
-  if (idle) lines.push(...uploadLines());
+  if (phase !== "saving") lines.push(...uploadLines());
   put($("hint"), lines.filter(Boolean).map((l) => `<span>${l}</span>`).join(""));
 
   const main = $("main");

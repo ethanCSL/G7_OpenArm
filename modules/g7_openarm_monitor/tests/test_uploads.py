@@ -14,17 +14,19 @@ from g7_openarm_monitor.task.uploads import AGAIN, PAUSES_S, SETTLED_S, Uploads
 
 ROOT = Path(__file__).parents[3]
 DONE = {"state": "done", "repo": "me/x", "url": "https://x", "trials": 3, "left_out": {}}
+DONE["visibility"] = "public"
 
 
 class Programs:
     """As far as Uploads needs them."""
 
     def __init__(self):
-        self.started, self.code, self.stopped = [], None, 0
+        self.started, self.asked, self.code, self.stopped = [], [], None, 0
         self.arms, self.elsewhere = None, False  # the arms' mode where the page started them
 
-    def upload(self, task, recordings, on_line):
-        self.started.append(task)
+    def upload(self, arguments, on_line):
+        *self.asked, only = arguments
+        self.started.append(only.removeprefix("--only="))
         self.code, self.say = None, lambda **said: on_line(f"status {json.dumps(said)}")
 
     def ended(self, name):
@@ -69,22 +71,34 @@ class Lab:
 
     def open(self, **more):
         self.programs = Programs()
-        wanted = UploadSettings(**{"account": "me", "private": True, "automatic": True} | more)
+        wanted = UploadSettings(**{"account": "me", "visibility": "public"} | more)
         self.uploads = Uploads(wanted, self.programs, self.trials, self.folder, lambda: self.now)
 
     def wait(self, seconds=3.0):
         for _ in range(round(seconds / 0.5)):
             self.now += 0.5
             self.uploads.step(self.resting, self.cameras)
-        return self.uploads.state("nut")
+        return self.state()
+
+    def state(self, task="nut"):
+        return self.uploads.state(task)
 
     def collect(self, task="nut", **more):
         self.trials.add(task, **more)
         self.uploads.finished(task, 1)
         return self.wait()
 
-    def act(self, what, on=False):
-        self.uploads.act(what, "nut", on, self.resting)
+    def act(self, what, task="nut"):
+        self.uploads.act(what, task, self.resting)
+
+    def choose(self, visibility, task="nut"):
+        self.uploads.act("visibility", task, self.resting, visibility)
+        return self.state(task)
+
+    def send(self, visibility):
+        """Collected and sent, and it is that there."""
+        self.collect()
+        return self.ends(**DONE | {"visibility": visibility})
 
     def ends(self, ended=0, **said):
         self.programs.say(**(said or DONE))
@@ -219,20 +233,27 @@ def test_a_trial_thrown_away_later_is_taken_out_there_too(lab):
 def test_what_is_due_outlives_the_console(lab, capsys):
     lab.resting = False
     lab.collect()
-    lab.act("automatic", on=True)
+    lab.choose("private")
     lab.uploads.close()
     assert "nut" in capsys.readouterr().out
     lab.resting = True
+    lab.programs.code = -15
+    assert lab.wait()["failed"] is None  # it was ended with the console
     lab.open()
-    assert lab.wait()["doing"] == "nut"
-    lab.ends()
-    lab.open(automatic=True)
-    assert lab.uploads.state("nut")["sent"]["repo"] == "me/x" and not lab.uploads.due
+    assert lab.wait()["doing"] == "nut" and "--visibility=private" in lab.programs.asked
+    lab.ends(**DONE | {"visibility": "private"})
+    lab.open()
+    state = lab.state()
+    assert state["sent"]["repo"] == "me/x" and state["visibility"] == "private"
+    assert not lab.uploads.due and lab.state("another")["visibility"] == "private"
 
 
 def test_the_person_can_switch_it_off_and_stop_it(lab):
-    lab.act("automatic", on=False)
+    lab.choose("off")
     assert not lab.collect()["due"]
+    with pytest.raises(SessionError, match="不上傳"):
+        lab.act("now")
+    lab.choose("public")
     lab.act("now")
     assert lab.wait()["doing"] == "nut"
     lab.act("stop")
@@ -241,8 +262,128 @@ def test_the_person_can_switch_it_off_and_stop_it(lab):
     lab.programs.arms = "TRACKING"
     with pytest.raises(SessionError, match="停住"):
         lab.act("now")
-    lab.open(automatic=True)  # the choice on the page outlives console.toml's
-    assert not lab.uploads.automatic
+    with pytest.raises(SessionError, match="沒有"):
+        lab.choose("friends")
+
+
+# ---------------------------------------------------------- who sees it
+
+
+def test_every_task_keeps_its_own_choice(lab):
+    assert lab.state()["visibility"] == "public"  # console.toml's
+    lab.resting = False
+    lab.collect()
+    lab.choose("private", task="pour")
+    assert lab.state("new")["visibility"] == "private"  # what was chosen last
+    assert lab.state("nut")["visibility"] == "public"  # it was collected before that
+    lab.choose("off", task="")  # no task is filled in yet
+    lab.collect("secret")
+    lab.choose("public", task="pour")
+    assert lab.state("secret")["visibility"] == "off" and lab.uploads.due == ["nut"]
+    lab.resting = True
+    lab.wait()
+    assert lab.programs.asked == ["upload", str(lab.folder), "--visibility=public"]
+
+
+def test_a_dataset_that_is_there_changes_at_once(lab):
+    lab.send("public")
+    lab.programs.arms, lab.resting = "TRACKING", False  # packs nothing, so it does not wait
+    state = lab.choose("private")
+    assert state["there"] == "public" and state["visibility"] == "private"
+    assert lab.wait()["now"] == {"state": "turning", "visibility": "private"}
+    assert lab.programs.asked == ["visibility", "private"]
+    lab.choose("public")  # on second thoughts: what has begun is waited for, then undone
+    lab.choose("private")
+    lab.choose("public")
+    assert lab.programs.stopped == 0
+    state = lab.ends(state="turned", visibility="private")
+    assert state["there"] == "private"
+    assert lab.wait()["now"]["visibility"] == "public"
+    state = lab.ends(state="turned", visibility="public")
+    assert state["there"] == state["visibility"] == "public" and not state["doing"]
+    started = len(lab.programs.started)
+    lab.wait(60)
+    assert len(lab.programs.started) == started
+
+
+def test_what_was_sent_before_there_was_a_choice_is_private(lab):
+    was = {"repo": "me/x", "url": "https://x", "trials": 3, "left_out": {}, "at": 1.0}
+    old = {"automatic": True, "due": ["pour"], "sent": {"nut": was}, "failed": None}
+    lab.uploads._file.parent.mkdir()
+    lab.uploads._file.write_text(json.dumps(old))
+    lab.open()
+    assert lab.state()["there"] == lab.state()["visibility"] == "private"
+    assert lab.state("new")["visibility"] == "public" and lab.wait()["doing"] == "pour"
+    lab.uploads._file.write_text(json.dumps(old | {"automatic": False}))
+    lab.open()
+    assert lab.state("new")["visibility"] == "off" and lab.state()["visibility"] == "private"
+
+
+def test_off_leaves_what_is_there(lab):
+    lab.send("public")
+    state = lab.choose("off")
+    assert state["there"] == "public" and state["visibility"] == "off"
+    lab.uploads.changed("nut")
+    lab.collect()
+    assert lab.programs.started == ["nut"]
+    assert lab.choose("public")["visibility"] == "public"
+    assert lab.wait()["doing"] == ""  # it is so already
+
+
+def test_a_private_one_stays_private_until_the_person_says_otherwise(lab):
+    """Sending never exposes one. uploads.json is new here, or somebody changed it there."""
+    state = lab.send("private")
+    assert lab.programs.asked[-1] == "--visibility=public" and lab.programs.started == ["nut"]
+    assert state["visibility"] == state["there"] == "private" and state["sent"]["stays"]
+    assert not lab.wait()["doing"] and lab.state("new")["visibility"] == "public"
+    lab.choose("public")
+    lab.wait()
+    assert lab.programs.asked == ["visibility", "public"]
+    state = lab.ends(state="turned", visibility="public")
+    assert not state["sent"]["stays"]
+    # Made private on Hugging Face's own page: the old choice is not carried out again.
+    state = lab.send("private")
+    assert state["visibility"] == "private" and not lab.wait()["doing"]
+
+
+def test_a_choice_while_it_is_sent_for_the_first_time(lab):
+    lab.collect()
+    lab.programs.say(state="sending", trials=1, mb=2)
+    lab.choose("private")  # by then it may be there already, for everybody
+    state = lab.wait()
+    assert lab.programs.stopped == 1 and lab.programs.asked == ["visibility", "private"]
+    assert state["there"] == "public" and state["sent"] is None
+    lab.ends(1, state="failed", code="missing", text="x")  # it was not
+    state = lab.wait()
+    assert lab.programs.asked[-1] == "--visibility=private" and not state["failed"]
+    state = lab.ends(**DONE | {"visibility": "private"})
+    assert state["visibility"] == "private" and not state["due"]
+
+
+def test_a_choice_interrupts_another_tasks_upload(lab):
+    lab.send("public")
+    lab.collect("pour")
+    assert lab.state()["doing"] == "pour"
+    lab.choose("private")
+    assert lab.wait()["now"]["state"] == "turning" and lab.programs.stopped == 1
+    lab.ends(state="turned", visibility="private")
+    assert lab.wait()["doing"] == "pour"
+
+
+def test_a_change_that_fails_is_told_as_such(lab):
+    lab.send("private")
+    lab.choose("public")
+    lab.wait()
+    state = lab.ends(AGAIN, state="failed", code="network", text="no route")
+    assert state["failed"]["turn"] == "public" and lab.wait(1)["why"] == "again"
+    assert lab.wait(PAUSES_S[0])["doing"] == "nut"
+    state = lab.ends(1, state="failed", code="forbidden", text="no")
+    assert state["failed"]["turn"] == "public" and state["visibility"] == "private"
+    assert not lab.wait()["doing"]
+    lab.token = None
+    lab.wait()
+    assert lab.choose("public")["failed"] is None
+    assert lab.wait()["why"] == "login" and not lab.state()["doing"]
 
 
 def test_without_an_account_nothing_is_ever_sent(lab):
@@ -253,10 +394,10 @@ def test_without_an_account_nothing_is_ever_sent(lab):
 
 
 def test_console_toml_names_the_account(as_written, tmp_path):
-    assert as_written(ROOT / "console.toml").upload == UploadSettings("ethanCSL", True, True)
+    assert as_written(ROOT / "console.toml").upload == UploadSettings("ethanCSL", "public")
     assert settings.load(ROOT / "console.toml").upload.account == ""  # in every test
     text = (ROOT / "console.toml").read_text(encoding="utf-8")
-    for old, new in (('"ethanCSL"', '"a/../b"'), ("private = true", "private = 1")):
+    for old, new in (('"ethanCSL"', '"a/../b"'), ('"public"\n', '"everybody"\n')):
         (tmp_path / "console.toml").write_text(text.replace(old, new), encoding="utf-8")
         with pytest.raises(ValueError, match="upload"):
             as_written(tmp_path / "console.toml")

@@ -114,8 +114,8 @@ class Console:
                 self.uploads.changed(self.trials.find(name).get("task", ""))
         elif action == "upload":
             with self._lock:
-                what, on = str(asked.get("what")), bool(asked.get("on"))
-                self.uploads.act(what, self._task, on, self._resting())
+                what, who = str(asked.get("what")), str(asked.get("visibility"))
+                self.uploads.act(what, self._task, self._resting(), who)
         else:
             raise SessionError(f"沒有 {action!r} 這個動作")
 
@@ -194,7 +194,7 @@ class Console:
             return
         with self._lock:
             if name == "upload":
-                self.uploads.act("stop", self._task, False, self._resting())
+                self.uploads.act("stop", self._task, self._resting())
                 return
             if name == "recorder" and self.session.phase != IDLE:
                 raise ProgramError("正在收資料，請先按停止收資料")

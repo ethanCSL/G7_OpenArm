@@ -36,13 +36,17 @@ GR00T 有自己的環境，和這個 repo 分開安裝，兩邊只用網路連�
 ## 2. 轉成資料集
 
 從操作台收的資料會自動轉好並上傳到 Hugging Face，控制電腦的 `datasets/` 也留一份，見
-[操作台的說明](../g7_openarm_monitor/README.md#上傳到-hugging-face)。每個任務是一個私人資料集，名稱由任務文字產生，
+[操作台的說明](../g7_openarm_monitor/README.md#上傳到-hugging-face)。每個任務是一個資料集，公開或私人在操作台上選，名稱由任務文字產生，
 例如 `turn the nut onto the bolt` 是 `ethanCSL/g7-openarm-turn-the-nut-onto-the-bolt`。自己動手也可以：
 
 ```bash
 uv run scripts/policy.py upload --only "turn the nut onto the bolt"               # 轉檔並上傳
 uv run scripts/policy.py upload --only "turn the nut onto the bolt" --keep-here   # 只轉檔，不上傳
+uv run scripts/policy.py visibility private --only "turn the nut onto the bolt"   # 已上傳的改成私人
 ```
+
+新資料集是公開還是私人，照 `console.toml` 的 `visibility`，或加上 `--visibility private`。已經是私人的，上傳不會把它變成公開，
+只有 `visibility public` 會。
 
 不加 `--only` 會列出有哪些任務。每次都用現在留著的試驗重做整個資料集，所以丟掉的試驗也會從 Hugging Face 上消失
 （舊版本仍在那一頁的紀錄裡），但影片只壓新的，傳也只傳有變的檔案。已經分到 `train/` 或 `holdout/` 的試驗不會換邊，
@@ -94,7 +98,7 @@ GR00T N1.7 的權重可以直接下載，但它會去查 `nvidia/Cosmos-Reason2-
 
 ## 4. 微調
 
-在 `Isaac-GR00T` 裡執行。資料集是私人的，所以訓練的電腦也要登入一次：
+在 `Isaac-GR00T` 裡執行。資料集是私人的時候，訓練的電腦要先登入一次，公開的不用：
 
 ```bash
 uv run hf auth login

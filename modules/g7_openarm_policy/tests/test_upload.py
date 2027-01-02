@@ -62,7 +62,9 @@ def run(tmp_path, hub, recordings):
         env |= {"HF_HUB_DISABLE_XET": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
         env |= {"HF_TOKEN": token} if token else {}
         command = [sys.executable, ROOT / "scripts/policy.py", "upload", recordings]
-        command += ["--console", "--account=me", *more]
+        if more[:1] == ("visibility",):
+            command, more = command[:2], more
+        command += [*more, "--console", "--account=me"]
         done = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
         assert done.returncode == code, done.stdout + done.stderr
         assert "%|" not in done.stdout + done.stderr  # progress bars would fill the page
@@ -139,7 +141,8 @@ def test_a_task_is_sent_and_trained_on_elsewhere(run, hub, recordings, tmp_path)
     assert done["repo"] == f"me/{NAME}" and done["trials"] == 3
     assert done["url"] == f"https://huggingface.co/datasets/me/{NAME}"
     assert list(done["left_out"]) == ["nut-20270101-100002"]
-    assert hub.private == {f"me/{NAME}": True}  # the other task is not sent
+    assert hub.private == {f"me/{NAME}": False}  # the other task is not sent
+    assert done["visibility"] == "public"
     there, here = hub.files(done["repo"]), tmp_path / "datasets" / NAME
     files = [f for f in here.rglob("*") if f.is_file()]
     copies = {f.relative_to(here).as_posix(): f.read_bytes() for f in files}
@@ -187,17 +190,55 @@ def test_why_nothing_was_sent(run, hub, tmp_path):
 
     assert why(token=None) == why(token="hf_an_old_one") == "login"
     assert not (tmp_path / "datasets" / NAME).exists()  # told before the work
-    assert why("--account=somebody") == "account"
+    hub.account = "somebody"
+    assert why() == "account"
+    hub.account = "me"
     hub.add(f"me/{NAME}", {"data.csv": b"1"})
     assert why() == "taken"
-    hub.add(f"me/{NAME}", {"README.md": b""}, private=False)
-    assert why() == "public"
+    hub.add(f"me/{NAME}", {"README.md": b""})
     hub.down = True
     assert why(code=75) == "refused"
     hub.close()
     assert why(code=75) == "network"
     assert run("--only=pour", code=1)[-1]["code"] == "empty"
     assert hub.files(f"me/{NAME}") == {"README.md": b""}
+
+
+def test_only_the_person_makes_a_private_dataset_public(run, hub):
+    repo = f"me/{NAME}"
+    assert run(f"--only={NUT}", "--visibility=private")[-1]["visibility"] == "private"
+    assert run(f"--only={NUT}")[-1]["visibility"] == "private" and hub.private[repo]
+    here = f"--only={NUT}"
+    assert run("visibility", "public", here) == [{"state": "turned", "visibility": "public"}]
+    assert not hub.private[repo]
+    assert run("visibility", "private", here)[-1]["visibility"] == "private"
+    assert hub.private[repo] and run("visibility", "private", here)  # as it is already
+    assert run("visibility", "public", "--only=pour", code=1)[-1]["code"] == "missing"
+    # Somebody has made it public there, and private is wanted: nothing new is sent before.
+    hub.private[repo] = False
+    assert run(f"--only={NUT}", "--visibility=private")[-1]["visibility"] == "private"
+    assert hub.private[repo]
+    hub.add("me/mine", {"data.csv": b"1"})
+    assert run("visibility", "public", "--name=mine", code=1)[-1]["code"] == "taken"
+    assert hub.private["me/mine"]
+
+
+def test_what_everybody_can_read_says_nothing_about_the_lab(run, hub, recordings, tmp_path):
+    """Only the task, the trials' names and what the arms and cameras did."""
+    name = "nut-20270101-100008"
+    noted = trial(recordings, name, TcpKinematics(), 4.0, task=NUT, cameras=("head",), seed=8)
+    noted.meta["note"] = "a private note"
+    noted.save(recordings / f"{name}.npz")
+    broken = "nut-20270101-100009"
+    trial(recordings, broken, TcpKinematics(), 4.0, task=NUT, cameras=("head",), seed=9)
+    (recordings / "video" / broken / "head.mp4").write_text("x")
+    done = run(f"--only={NUT}")[-1]
+    assert broken in done["left_out"]
+    assert name in hub.files(done["repo"])["g7_dataset.json"].decode()
+    private = (str(tmp_path), str(Path.home()), "a private note", "/home/", TOKEN)
+    for path, data in hub.files(done["repo"]).items():
+        for words in private:
+            assert words.encode() not in data, (path, words)
 
 
 def test_the_copy_alone_needs_no_login(run, hub, tmp_path):
@@ -256,7 +297,11 @@ def test_a_session_on_the_page_ends_on_hugging_face(tmp_path):
         assert sent["failed"] is None and sent["due"] == [] and sent["sent"]["trials"] == 1
         there = hub.files(f"ethanCSL/{NAME}")
         films = [name for name in there if name.endswith(".mp4")]
-        assert len(films) == 3 and hub.private == {f"ethanCSL/{NAME}": True}
+        assert len(films) == 3 and hub.private == {f"ethanCSL/{NAME}": False}
+        choice = {"what": "visibility", "visibility": "private"}
+        assert ask("POST", "/do", action="upload", **choice).status == 200
+        until(lambda s: s["upload"]["there"] == "private")
+        assert hub.private == {f"ethanCSL/{NAME}": True}
         # Thrown away on the page: nothing is left to train on, which is told.
         trial = until(lambda s: s["trials"])["trials"][0]["trial"]
         assert ask("POST", "/do", action="keep", trial=trial, kept=False).status == 200

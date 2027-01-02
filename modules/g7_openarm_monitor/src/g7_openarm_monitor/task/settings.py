@@ -55,19 +55,20 @@ class SessionSettings:
     reset_s: float
 
 
+VISIBILITIES = ("public", "private", "off")
+
+
 @dataclass(frozen=True, slots=True)
 class UploadSettings:
     account: str
-    private: bool
-    automatic: bool
+    visibility: str  # of new datasets
 
     def __post_init__(self) -> None:
         # It becomes part of an address.
         if not isinstance(self.account, str) or not re.fullmatch(r"([\w.-]+)?", self.account):
             raise ValueError(f"console.toml: upload.account cannot be {self.account!r}")
-        for name in ("private", "automatic"):
-            if not isinstance(getattr(self, name), bool):
-                raise ValueError(f"console.toml: upload.{name} must be true or false")
+        if self.visibility not in VISIBILITIES:
+            raise ValueError(f"console.toml: upload.visibility is none of {VISIBILITIES}")
 
 
 @dataclass(frozen=True, slots=True)

@@ -77,7 +77,7 @@ function demo(trials) {
   const end = () => {
     session.message = { code: "done", count: session.done };
     to("idle");
-    if (session.done && sending.automatic) send(session.settings.task);
+    if (session.done && whoSees(session.settings.task) !== "off") send(session.settings.task);
   };
   const save = () => {
     const snaps = trial.snaps;
@@ -109,8 +109,23 @@ function demo(trials) {
   };
 
   // To Hugging Face; the addresses are made up.
-  const sending = { account: "ethanCSL", automatic: true, login: true, due: [], why: "", again_s: 0, doing: "", now: {}, failed: null };
+  const sending = { account: "ethanCSL", login: true, due: [], why: "", again_s: 0, doing: "", now: {}, failed: null };
   const sentBefore = {}; // by task
+  const wishes = {}; // by task
+  let chosenLast = "public";
+  const whoSees = (name) => wishes[name] ?? sentBefore[name]?.visibility ?? chosenLast;
+  const showTo = (who) => {
+    chosenLast = who;
+    wishes[task] = who;
+    if (who === "off") return sending.doing === task && stopSending();
+    if (!sentBefore[task] || sentBefore[task].visibility === who) return;
+    Object.assign(sending, { doing: task, now: { state: "turning", visibility: who } });
+    programs.upload = on();
+    setTimeout(() => {
+      sentBefore[task].visibility = who;
+      stopSending();
+    }, 1500);
+  };
   let sendingSince = 0;
   const send = (name) => {
     Object.assign(sending, { due: [name], doing: name, now: {} });
@@ -122,7 +137,7 @@ function demo(trials) {
     programs.upload = { state: "off", code: 0 };
   };
   const stepSending = () => {
-    if (!sending.doing) return;
+    if (!sending.doing || sending.now.state === "turning") return;
     const passed = now - sendingSince - 0.6;
     const good = list.filter((t) => t.kept && t.task === sending.doing);
     if (passed < 0) return;
@@ -130,7 +145,7 @@ function demo(trials) {
     else if (passed < good.length * 0.8 + 2) sending.now = { state: "sending", trials: good.length, mb: good.length * 2.4 };
     else {
       const repo = "ethanCSL/g7-openarm-demo";
-      sentBefore[sending.doing] = { repo, url: "https://huggingface.co/docs/hub/datasets", trials: good.length, left_out: {} };
+      sentBefore[sending.doing] = { repo, url: "https://huggingface.co/docs/hub/datasets", trials: good.length, left_out: {}, visibility: whoSees(sending.doing) };
       stopSending();
     }
   };
@@ -374,8 +389,8 @@ function demo(trials) {
       }
     },
     keep: ({ trial: name, kept: wanted }) => keep(name, wanted),
-    upload({ what, on: wanted }) {
-      if (what === "automatic") sending.automatic = wanted;
+    upload({ what, visibility }) {
+      if (what === "visibility") showTo(visibility);
       else if (what === "now") send(task);
       else stopSending();
     },
@@ -453,14 +468,14 @@ function demo(trials) {
     session.left = session.phase === "reset" ? (session.paused ? left : Math.max(session.settings.reset_s - (now - since), 0)) : null;
     return structuredClone({
       programs, session, calibration: cal, drive: { ...base, drives: thorDrives() }, bodies: rigid, trials: list, far: null, ignored: without[task],
-      task, tasks: Object.keys(without).filter(Boolean), upload: { ...sending, sent: sentBefore[task] ?? null },
+      task, tasks: Object.keys(without).filter(Boolean), upload: { ...sending, visibility: whoSees(task), there: sentBefore[task]?.visibility ?? "", sent: sentBefore[task] ?? null },
       cameras: seen(), places: programs.cameras.state === "running" ? setting : null,
       terminal: {
         robot: ROBOT,
         robot_base: `${ROBOT} --base-only`,
         arms: "uv run scripts/real_vr.py --remote-hardware",
         cameras: CAMERA_START,
-        upload: `uv run scripts/policy.py upload --only ${task}`,
+        upload: `uv run scripts/policy.py upload --only ${task} --visibility ${whoSees(task).replace("off", "private")}`,
       },
     });
   };

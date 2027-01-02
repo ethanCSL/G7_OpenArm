@@ -328,8 +328,9 @@ ssh, Thor's programs instead of one terminal each, chooses which rigid bodies th
 calibrates the OptiTrack markers when they moved, drives the base alone while keys are held,
 records trials with LeRobot's keys, and shows the cameras, every rigid body that the driver
 publishes, and the arms. When a session has ended it turns the kept trials into a dataset to
-train on and sends it to Hugging Face by itself (`[upload]` in `console.toml`). Its panels can be
-moved and resized. It is not a safety device. `live` only watches. Without a robot, open the page that
+train on and sends it to Hugging Face by itself, public, private or not at all as chosen on the
+page (`[upload]` in `console.toml`). Its panels can be moved and resized. It is not a safety
+device. `live` only watches. Without a robot, open the page that
 `uv run scripts/task_monitor.py demo --out demo.html` writes; see
 [`modules/g7_openarm_monitor/README.md`](modules/g7_openarm_monitor/README.md).
 

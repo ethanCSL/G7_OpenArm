@@ -80,6 +80,9 @@ class Hub:
             siblings = [{"rfilename": name} for name in files]
             about = {"id": repo, "private": self.private[repo], "sha": commit}
             return say(about | {"siblings": siblings, "tags": [], "downloads": 0, "likes": 0})
+        if rest == "/settings":
+            self.private[repo] = json.loads(body)["visibility"] == "private"
+            return say({"private": self.private[repo]})
         if rest.startswith("/tree/"):
             sums = {name: hashlib.sha1(data).hexdigest() for name, data in files.items()}
             return say(

@@ -155,6 +155,11 @@ def make(
         film=films,
         begins=begins,
     )
+    # Everybody may read it, and a file's whole path tells whose computer this is.
+    for path in files:
+        if path.stem in done.left_out:
+            why = done.left_out[path.stem]
+            done.left_out[path.stem] = why.replace(str(path), path.name)
     if not done.train:
         shutil.rmtree(new, ignore_errors=True)
         why = "; ".join(f"{trial}: {text}" for trial, text in done.left_out.items())
@@ -224,7 +229,7 @@ G7 OpenArm 雙臂的 Quest 遙操作示範，共 {count} 筆、{seconds(folder) 
 | 每秒格數 | {info["fps"]} |
 | `{MARK}` | 每一筆試驗的名稱、分到哪一邊、哪些沒有採用 |
 
-在裝好 GR00T 的電腦上，登入一次（`hf auth login`）就能直接下載並訓練：
+在裝好 GR00T 的電腦上可以直接下載並訓練。資料集是私人的時候，要先登入一次（`hf auth login`）：
 
 ```bash
 uv run python <G7_OpenArm>/modules/g7_openarm_policy/gr00t/finetune.py \\

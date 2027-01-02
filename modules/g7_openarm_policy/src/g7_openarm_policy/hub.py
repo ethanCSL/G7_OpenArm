@@ -2,8 +2,9 @@
 
 Everything changes in one commit, so whoever downloads it gets the old dataset or the new
 one, never half of each. Files that are there already are not sent again, also when an
-earlier attempt broke off. The login is the one of `hf auth login` on this computer; no token
-is ever read from a setting, or printed.
+earlier attempt broke off. Sending never makes a private dataset public, only turn() does.
+The login is the one of `hf auth login` on this computer; no token is ever read from a
+setting, or printed.
 """
 
 from __future__ import annotations
@@ -11,9 +12,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .convert import PARTS
 from .publish import CARD, MARK
+
+if TYPE_CHECKING:
+    from huggingface_hub import HfApi
 
 LOGIN = "uv run hf auth login"
 ANEW = f"{LOGIN} --force"  # without it, a login that is there is kept, whatever it is worth
@@ -73,23 +78,46 @@ def files_of(folder: Path) -> dict[str, Path]:
     return {f.relative_to(folder).as_posix(): f for f in (folder / CARD, folder / MARK, *inside)}
 
 
-def send(folder: Path, repo: str, private: bool) -> str:
-    """Makes the dataset ``repo`` on Hugging Face the same as ``folder``. The commit's id."""
+def _look(api: HfApi, repo: str) -> tuple[bool, set[str]]:
+    """Whether it is private, and its files. Raises NotSent where it is not one of ours."""
+    private = bool(api.repo_info(repo, repo_type="dataset").private)
+    there = set(api.list_repo_files(repo, repo_type="dataset"))
+    if there - EMPTY and MARK not in there:
+        raise NotSent("taken", f"{repo} is there already and holds something else")
+    return private, there
+
+
+def turn(repo: str, private: bool) -> None:
+    """Makes a dataset that is there public or private, with everything in it."""
+    from huggingface_hub import HfApi
+    from huggingface_hub.errors import RepositoryNotFoundError
+
+    api = HfApi()
+    with _explained():
+        try:
+            now, _ = _look(api, repo)
+        except RepositoryNotFoundError as e:
+            raise NotSent("missing", f"{repo} is not on Hugging Face") from e
+        if now != private:
+            api.update_repo_settings(repo, repo_type="dataset", private=private)
+
+
+def send(folder: Path, repo: str, private: bool) -> tuple[str, bool]:
+    """Makes the dataset ``repo`` on Hugging Face the same as ``folder``. The commit's id, and
+    whether it is private: one that was so stays so."""
     from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
     from huggingface_hub.errors import RepositoryNotFoundError
 
     api, here = HfApi(), files_of(folder)
     with _explained():
         try:
-            public = not api.repo_info(repo, repo_type="dataset").private
-            there = set(api.list_repo_files(repo, repo_type="dataset"))
+            hidden, there = _look(api, repo)
         except RepositoryNotFoundError:
             api.create_repo(repo, repo_type="dataset", private=private)
-            public, there = not private, set()
-        if there - EMPTY and MARK not in there:
-            raise NotSent("taken", f"{repo} is there already and holds something else")
-        if public and private:
-            raise NotSent("public", f"{repo} is public, and [upload] private is true")
+            hidden, there = private, set()
+        if private and not hidden:  # before anything new is sent
+            api.update_repo_settings(repo, repo_type="dataset", private=True)
+            hidden = True
         gone = [path for path in there - here.keys() if path.partition("/")[0] in PARTS]
         changes: list[CommitOperationAdd | CommitOperationDelete] = []
         changes += [CommitOperationDelete(path_in_repo=path) for path in sorted(gone)]
@@ -98,7 +126,7 @@ def send(folder: Path, repo: str, private: bool) -> str:
         done = api.create_commit(
             repo, changes, commit_message=f"{count} episodes", repo_type="dataset"
         )
-    return done.oid
+    return done.oid, hidden
 
 
 def address(repo: str) -> str:

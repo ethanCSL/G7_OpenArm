@@ -2,6 +2,7 @@
 
 uv run scripts/policy.py convert --out datasets/nut
 uv run scripts/policy.py upload --only "turn the nut onto the bolt"
+uv run scripts/policy.py visibility private --only "turn the nut onto the bolt"
 uv run scripts/policy.py check datasets/nut/train
 uv run scripts/policy.py evaluate datasets/nut/holdout
 """
@@ -61,30 +62,60 @@ def convert(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+class _Page:
+    """What a program that the console has started tells it."""
+
+    def __init__(self, listens: bool) -> None:
+        self._listens = listens
+
+    def tell(self, state: str, **more: Any) -> None:
+        if self._listens:
+            print(f"status {json.dumps({'state': state} | more)}", flush=True)
+
+    def fail(self, code: str, text: str, again: bool = False) -> NoReturn:
+        self.tell("failed", code=code, text=text)
+        print(text, flush=True)
+        raise SystemExit(AGAIN if again else 1)
+
+
+def _account(args: argparse.Namespace) -> tuple[str, str]:
+    """Whose dataset it becomes, and who sees a new one."""
+    from g7_openarm_monitor.task import settings
+
+    wanted = settings.load(args.settings).upload
+    account = args.account or wanted.account
+    if not account and not getattr(args, "keep_here", False):
+        raise SystemExit("no account: [upload] account in console.toml, or --account")
+    return account, args.visibility or wanted.visibility
+
+
+def visibility(args: argparse.Namespace) -> None:
+    """Of a dataset that is on Hugging Face. Ends as upload() does."""
+    from . import hub, publish
+
+    page, (account, wanted) = _Page(args.console), _account(args)
+    repo = f"{account}/{args.name or publish.dataset_name(args.only)}"
+    try:
+        hub.check_login(account)
+        hub.turn(repo, wanted == "private")
+    except hub.NotSent as e:
+        page.fail(e.code, str(e), e.again)
+    page.tell("turned", visibility=wanted)
+    print(f"{hub.address(repo)} is {wanted}")
+
+
 def upload(args: argparse.Namespace) -> None:
     """One task, one dataset. Ends with AGAIN when it may work later."""
     from huggingface_hub.utils import disable_progress_bars
-
-    from g7_openarm_monitor.task import settings
 
     from . import hub, publish
 
     if args.console:  # the page has its own words for it, and every step would be a line there
         disable_progress_bars()
-
-    def tell(state: str, **more: Any) -> None:
-        if args.console:
-            print(f"status {json.dumps({'state': state} | more)}", flush=True)
-
-    def fail(code: str, text: str, again: bool = False) -> NoReturn:
-        tell("failed", code=code, text=text)
-        print(text, flush=True)
-        raise SystemExit(AGAIN if again else 1)
-
-    wanted = settings.load(args.settings).upload
-    account = args.account or wanted.account
-    if not account and not args.keep_here:
-        raise SystemExit("no account: [upload] account in console.toml, or --account")
+    page = _Page(args.console)
+    account, wanted = _account(args)
+    if wanted == "off" and not args.keep_here:
+        raise SystemExit("[upload] visibility is off in console.toml: --visibility public|private")
     files = _recordings(args.recordings)
     tasks = {args.task: files} if args.task else publish.by_task(files)
     tasks.pop("", None)
@@ -93,7 +124,8 @@ def upload(args: argparse.Namespace) -> None:
         tasks = {t: f for t, f in tasks.items() if publish.dataset_name(t) == name}
     names = {publish.dataset_name(task) for task in tasks}
     if not names:
-        fail("empty", "no recordings of this task" if args.only else "no recording has a task")
+        none = "no recordings of this task" if args.only else "no recording has a task"
+        page.fail("empty", none)
     if len(names) > 1:
         listed = "\n".join(f'  --only "{task}"   {len(f)} trials' for task, f in tasks.items())
         raise SystemExit(f"several tasks, each is a dataset of its own. Choose one:\n{listed}")
@@ -106,7 +138,7 @@ def upload(args: argparse.Namespace) -> None:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            fail("running", f"another upload works in {args.out}", again=True)
+            page.fail("running", f"another upload works in {args.out}", again=True)
         try:
             if not args.keep_here:
                 hub.check_login(account)
@@ -116,7 +148,7 @@ def upload(args: argparse.Namespace) -> None:
                 videos=args.videos,
                 cameras=_cameras(args.cameras),
                 task=args.task,
-                begins=lambda index: tell("converting", done=index, of=len(chosen)),
+                begins=lambda index: page.tell("converting", done=index, of=len(chosen)),
             )
             publish.write_card(folder, info, repo)
             size = sum(f.stat().st_size for f in hub.files_of(folder).values())
@@ -124,16 +156,19 @@ def upload(args: argparse.Namespace) -> None:
             print(f"{count} of {len(chosen)} trials, {mb} MB: {folder}", flush=True)
             if args.keep_here:
                 return
-            tell("sending", trials=count, mb=mb)
-            commit = hub.send(folder, repo, wanted.private)
+            page.tell("sending", trials=count, mb=mb)
+            commit, private = hub.send(folder, repo, wanted == "private")
         except hub.NotSent as e:
-            fail(e.code, str(e), e.again)
+            page.fail(e.code, str(e), e.again)
         except ValueError as e:
-            fail("empty", str(e))
+            page.fail("empty", str(e))
+    seen = "private" if private else "public"
     url = hub.address(repo)
-    left_out = info["left_out"]
-    tell("done", repo=repo, url=url, trials=count, mb=mb, left_out=left_out, commit=commit)
-    print(f"{url} has them")
+    there = {"repo": repo, "url": url, "commit": commit, "visibility": seen}
+    page.tell("done", trials=count, mb=mb, left_out=info["left_out"], **there)
+    print(f"{url} has them, {seen}")
+    if seen != wanted:
+        print(f"It was {seen} before and stays so. To change that: policy.py visibility {wanted}")
 
 
 def check(args: argparse.Namespace) -> None:
@@ -154,6 +189,11 @@ def evaluate(args: argparse.Namespace) -> None:
         print(run(Dataset(args.dataset), client, args.every, args.most))
     finally:
         client.close()
+
+
+def _started_by_console(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--settings", type=Path, default=Path("console.toml"), help=argparse.SUPPRESS)
+    p.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -184,10 +224,23 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--cameras", default="", help="default: those that most of the trials have")
     p.add_argument("--name", help="of the dataset; default: made from the task")
     p.add_argument("--account", help="default: [upload] of console.toml")
+    p.add_argument(
+        "--visibility",
+        choices=("public", "private"),
+        help="default: [upload] of console.toml. A dataset that is private there stays so",
+    )
     p.add_argument("--keep-here", action="store_true", help="make it in --out, send nothing")
-    p.add_argument("--settings", type=Path, default=Path("console.toml"), help=argparse.SUPPRESS)
-    p.add_argument("--console", action="store_true", help=argparse.SUPPRESS)
+    _started_by_console(p)
     p.set_defaults(run=upload)
+
+    p = commands.add_parser("visibility", help="who sees a dataset that is on Hugging Face")
+    p.add_argument("visibility", choices=("public", "private"))
+    which = p.add_mutually_exclusive_group(required=True)
+    which.add_argument("--only", metavar="TASK", help="the dataset of this task")
+    which.add_argument("--name", help="of the dataset")
+    p.add_argument("--account", help="default: [upload] of console.toml")
+    _started_by_console(p)
+    p.set_defaults(run=visibility)
 
     p = commands.add_parser("check", help="what a dataset holds")
     p.add_argument("dataset", type=Path)

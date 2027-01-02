@@ -179,7 +179,7 @@ uv run scripts/task_monitor.py console --open
 | `logs/recordings/console/trials.json` | 每一筆的任務、秒數、警告與是否保留 |
 | `logs/recordings/console/tasks.json` | 用過的任務，以及各任務不需要的剛體 |
 | `logs/recordings/console/<試驗>.json.gz` | 在頁面回放用的紀錄 |
-| `logs/recordings/console/uploads.json` | 還沒上傳的任務，以及每個任務上次上傳的結果 |
+| `logs/recordings/console/uploads.json` | 還沒上傳的任務，以及每個任務選了公開、私人或不上傳、上次上傳的結果 |
 | `datasets/<名稱>/` | 上傳到 Hugging Face 的資料集，這裡留的一份 |
 | `logs/console/<程式>-<時間>.log` | 頁面啟動的程式的輸出 |
 
@@ -199,7 +199,7 @@ uv run scripts/task_monitor.py record --task "倒水"
 ### 上傳到 Hugging Face
 
 一輪收完後，這個任務留下的全部試驗會自動轉成可以直接訓練的資料集，傳到 `console.toml` 的 `[upload]` 裡那個帳號，
-每個任務一個私人資料集。原始錄檔和轉好的資料集都留在控制電腦。控制電腦要先登入一次：
+每個任務一個資料集。原始錄檔和轉好的資料集都留在控制電腦。控制電腦要先登入一次：
 
 ```bash
 uv run hf auth login
@@ -208,14 +208,28 @@ uv run hf auth login
 它會給一個網址和代碼，在瀏覽器登入就好。「收資料」會顯示進度，傳完有連結。如果頁面說 Hugging Face 不讓這次登入寫入，
 到 <https://huggingface.co/settings/tokens> 建一個 Write 的 token，再執行 `uv run hf auth login --force` 貼上。
 
+誰看得到，在「收資料」的任務下面選，每個任務各自記住自己的：
+
+| 選項 | 還沒上傳過的任務 | 已經上傳過的任務 |
+|---|---|---|
+| 公開 | 收完上傳，任何人都看得到，包括相機影像 | 已上傳的也一起公開，所以要按兩次 |
+| 私人 | 收完上傳，只有那個帳號看得到 | 馬上改成私人，不用等手臂停住。別人已經下載的收不回來 |
+| 不上傳 | 只留在控制電腦 | 不再更新。已上傳的還在，公開或私人也不變 |
+
+- 新任務沿用上次選的，第一次是 `[upload]` 的 `visibility`（預設公開）。
+- Hugging Face 上已經是私人的資料集，上傳時不會自己變公開，要在頁面上選「公開」才會。
+- 公開的是相機影像、手臂的動作、任務文字和試驗名稱。備註和控制電腦的路徑不會傳上去。
+- 從「不上傳」改回來，不會馬上補傳。下一輪收完會一起傳，或按「上傳」那一列的「啟動」。
+
+什麼時候傳：
+
 - 壓影片可能讓手臂控制來不及回應，所以只在沒有收資料、沒有校正、底盤沒有在用，而且手臂停住（`HOLD`）或沒開時才傳。
   傳到一半開始下一輪或讓手臂跟隨，它會讓開，之後接著做。
 - 相機接在 Thor 時，會先等影片都複製過來。
 - 沒有網路就過 1、5、15、30 分鐘再試。還沒傳完就關掉操作台，下次打開會接著傳。
 - 之後在「試驗」丟掉或救回一筆，資料集也會跟著更新。
 - 沒有填任務的試驗不會上傳。
-- 不想自動上傳，取消「收完自動上傳到 Hugging Face」。「上傳」那一列的「啟動」隨時可以傳目前填的任務，
-  也能用來上傳以前錄好的。
+- 「上傳」那一列的「啟動」隨時可以傳目前填的任務，也能用來上傳以前錄好的。
 
 資料集的內容、名稱，以及怎麼拿去訓練，見 [`g7_openarm_policy`](../g7_openarm_policy/README.md)。
 
@@ -428,7 +442,7 @@ uv run scripts/task_monitor.py export logs/recordings/*.npz --out today.html
 | `bodies.js` | 新增或移除剛體 |
 | `places.js` | 選哪台相機在哪裡 |
 | `console.js` | 收資料、程式、相機、試驗清單 |
-| `upload.js` | 上傳的進度與失敗的原因 |
+| `upload.js` | 選公開、私人或不上傳，上傳的進度與失敗的原因 |
 | `calibrate.js` | 校正 |
 | `drive.js` | 底盤 |
 | `layout.js` | 區塊的位置與大小。預設版面是 `USUAL`，各區塊的最小寬高是 `PANELS` |

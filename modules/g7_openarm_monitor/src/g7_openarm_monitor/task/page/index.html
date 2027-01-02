@@ -55,11 +55,17 @@
           <form id="settings">
             <label class="wide">任務<input name="task" maxlength="500" list="tasks" placeholder="自己填，會跟每筆資料一起存" /></label>
             <datalist id="tasks"></datalist>
+            <div class="wide" id="who" role="group" aria-label="收完上傳到 Hugging Face，誰看得到">
+              上傳
+              <button type="button" class="chip" data-who="public" data-sure="再按一次">公開</button>
+              <button type="button" class="chip" data-who="private">私人</button>
+              <button type="button" class="chip" data-who="off">不上傳</button>
+            </div>
+            <p class="wide" id="who-note"></p>
             <label>次數<input name="trials" type="number" min="1" max="1000" value="20" /></label>
             <label>每次最長<input name="trial_s" type="number" min="3" max="600" value="60" /><i>秒</i></label>
             <label>重設場景<input name="reset_s" type="number" min="0" max="3600" value="30" /><i>秒</i></label>
             <label class="wide">備註<input name="note" maxlength="500" /></label>
-            <label class="wide check"><input type="checkbox" id="automatic" />收完自動上傳到 Hugging Face</label>
           </form>
         </div>
         <div id="calibrate" class="tab fill" hidden>

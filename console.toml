@@ -38,5 +38,6 @@ reset_s = 30
 # When a session has ended, its task goes to Hugging Face as a dataset to train on, and a copy
 # stays here in datasets/. This computer has to be logged in once: uv run hf auth login
 account = "ethanCSL"  # whose datasets they become. "" = nothing is ever sent
-private = true        # only the account can see them
-automatic = true      # the page can change it
+# Who sees a new dataset: "public" (everybody, the cameras' pictures too), "private" (only the
+# account), or "off" = it stays here. The page can change it, for every task on its own.
+visibility = "public"

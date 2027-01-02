@@ -476,13 +476,14 @@ class Programs:
             if name == "mocap":
                 self._other = None
 
-    def upload(self, task: str, recordings: Path, on_line: Callable[[str], bool]) -> None:
-        """Sends the trials of one task to Hugging Face. ``on_line``: as for Child."""
-        command = [sys.executable, str(SCRIPTS / "policy.py"), "upload", str(recordings)]
+    def upload(self, arguments: list[str], on_line: Callable[[str], bool]) -> None:
+        """policy.py for uploads.py, which alone knows what there is to do. ``on_line``: as for
+        Child."""
+        command = [sys.executable, str(SCRIPTS / "policy.py"), *arguments, "--console"]
         with self._lock:
             if self.running("upload"):
                 raise ProgramError("已經在上傳了")
-            self._launch("upload", [*command, "--console", f"--only={task}"], {}, on_line)
+            self._launch("upload", command, {}, on_line)
 
     def _launch(
         self,
