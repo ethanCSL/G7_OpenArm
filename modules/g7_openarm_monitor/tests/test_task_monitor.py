@@ -249,7 +249,9 @@ def test_exported_page_needs_nothing_else(tmp_path, said, demo):
     one = said["blocked"] | {"name": "</script><b>"}
     export.write_page([one], out, demo=demo)
     page = out.read_text(encoding="utf-8")
-    assert not re.search(r"""(?:src|href)=["'](?!#|data:)|url\((?!#|data:)|@import""", page)
+    # But for links, which nothing follows unless somebody clicks.
+    loads = r"""(?:src|(?<!<a )href)=["'](?!#|data:)|url\((?!#|data:)|@import"""
+    assert not re.search(loads, page)
     assert page.count("</script>") == 2  # the data did not end its element
     name = "TASK_DEMO" if demo else "TASK_REPLAY"
     data = page.split(f"window.{name}=", 1)[1].split(";</script>", 1)[0]

@@ -327,15 +327,16 @@ starts and stops the OptiTrack driver, the cameras, the recorder, the arms' cont
 ssh, Thor's programs instead of one terminal each, chooses which rigid bodies the driver sends,
 calibrates the OptiTrack markers when they moved, drives the base alone while keys are held,
 records trials with LeRobot's keys, and shows the cameras, every rigid body that the driver
-publishes, and the arms. Its panels can be moved and resized. It is not a safety device. `live`
-only watches. Without a robot, open the page that
+publishes, and the arms. When a session has ended it turns the kept trials into a dataset to
+train on and sends it to Hugging Face by itself (`[upload]` in `console.toml`). Its panels can be
+moved and resized. It is not a safety device. `live` only watches. Without a robot, open the page that
 `uv run scripts/task_monitor.py demo --out demo.html` writes; see
 [`modules/g7_openarm_monitor/README.md`](modules/g7_openarm_monitor/README.md).
 
 ### Learned policy (GR00T)
 
-`scripts/policy.py` turns the console's recordings into a LeRobot dataset and compares a
-running GR00T server with held-out demonstrations. `source policy` in the operator console
+`scripts/policy.py` turns the console's recordings into a LeRobot dataset, sends it to Hugging
+Face, and compares a running GR00T server with held-out demonstrations. `source policy` in the operator console
 then lets that server move the hands in place of the Quest; its settings are in `policy.toml`.
 Fine-tuning runs in GR00T's own environment. Only tried in simulation so far; see
 [`modules/g7_openarm_policy/README.md`](modules/g7_openarm_policy/README.md).

@@ -33,3 +33,10 @@ size = [640, 480]     # D435i colour. The ZED 2 gives its rectified left eye, 96
 trials = 20
 trial_s = 60
 reset_s = 30
+
+[upload]
+# When a session has ended, its task goes to Hugging Face as a dataset to train on, and a copy
+# stays here in datasets/. This computer has to be logged in once: uv run hf auth login
+account = "ethanCSL"  # whose datasets they become. "" = nothing is ever sent
+private = true        # only the account can see them
+automatic = true      # the page can change it

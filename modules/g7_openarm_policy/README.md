@@ -9,8 +9,9 @@
 
 ```mermaid
 flowchart LR
-  A[操作台錄檔<br/>npz 與影片] -->|policy.py convert| B[LeRobot 資料集]
-  B -->|finetune.py| C[checkpoint]
+  A[操作台錄檔<br/>npz 與影片] -->|收完自動轉檔| B[LeRobot 資料集]
+  B -->|自動上傳| H[Hugging Face]
+  H -->|finetune.py 下載| C[checkpoint]
   C --> D[GR00T 伺服器]
   D <-->|policy.py evaluate| B
   D <-->|畫面、關節角 / 手的軌跡| E[policy 節點]
@@ -33,6 +34,21 @@ GR00T 有自己的環境，和這個 repo 分開安裝，兩邊只用網路連�
 沒有這個訊號的舊錄檔也能轉，會改由關節命令推算手的位姿。
 
 ## 2. 轉成資料集
+
+從操作台收的資料會自動轉好並上傳到 Hugging Face，控制電腦的 `datasets/` 也留一份，見
+[操作台的說明](../g7_openarm_monitor/README.md#上傳到-hugging-face)。每個任務是一個私人資料集，名稱由任務文字產生，
+例如 `turn the nut onto the bolt` 是 `ethanCSL/g7-openarm-turn-the-nut-onto-the-bolt`。自己動手也可以：
+
+```bash
+uv run scripts/policy.py upload --only "turn the nut onto the bolt"               # 轉檔並上傳
+uv run scripts/policy.py upload --only "turn the nut onto the bolt" --keep-here   # 只轉檔，不上傳
+```
+
+不加 `--only` 會列出有哪些任務。每次都用現在留著的試驗重做整個資料集，所以丟掉的試驗也會從 Hugging Face 上消失
+（舊版本仍在那一頁的紀錄裡），但影片只壓新的，傳也只傳有變的檔案。已經分到 `train/` 或 `holdout/` 的試驗不會換邊，
+評估用的示範才不會被後來的訓練看過。每筆的去向和沒有採用的原因在 `g7_dataset.json`。
+
+要自己選相機、每秒格數或影像大小時，用 `convert`，它不上傳：
 
 ```bash
 uv run scripts/policy.py convert --out datasets/nut       # 讀 logs/recordings，寫出 train/ 與 holdout/
@@ -78,12 +94,17 @@ GR00T N1.7 的權重可以直接下載，但它會去查 `nvidia/Cosmos-Reason2-
 
 ## 4. 微調
 
-在 `Isaac-GR00T` 裡執行：
+在 `Isaac-GR00T` 裡執行。資料集是私人的，所以訓練的電腦也要登入一次：
 
 ```bash
+uv run hf auth login
 uv run python <repo>/modules/g7_openarm_policy/gr00t/finetune.py \
-    --base ~/models/gr00t-n1.7 --data <repo>/datasets/nut/train --out ~/models/nut --fit 40
+    --base ~/models/gr00t-n1.7 --data ethanCSL/g7-openarm-turn-the-nut-onto-the-bolt \
+    --out ~/models/nut --fit 40
 ```
+
+`--data` 填資料集名稱就會先下載最新版，下載過的檔案不會重抓。也可以填這台電腦上的資料夾，例如
+`<repo>/datasets/nut/train`，或一次填好幾個。
 
 | `--fit` | 顯示卡 | 訓練的部分 | 驗證 |
 |---|---|---|---|
@@ -97,15 +118,15 @@ uv run python <repo>/modules/g7_openarm_policy/gr00t/finetune.py \
 `launch_finetune.py` 的選項都能接在後面，例如 `--max-steps 5000`、`--global-batch-size 16`、
 `--save-only-model`（不存最佳化狀態，省硬碟）。想在現有結果上繼續訓練，把 `--base` 指到上一次的 `--out`。
 
-相機與 action 的種類用環境變數選，見 [`g7_modality.py`](gr00t/g7_modality.py)。預設是三台相機、
-相對的手部位姿、一次預測 40 格（1.33 秒）。
+相機照資料集裡有的。想少用幾台，或換 action 的種類，用環境變數選，見 [`g7_modality.py`](gr00t/g7_modality.py)。
+預設是相對的手部位姿、一次預測 40 格（1.33 秒）。
 
 ## 5. 開伺服器，先離線評估
 
 ```bash
 uv run python gr00t/eval/run_gr00t_server.py --model-path ~/models/nut \
     --embodiment-tag NEW_EMBODIMENT --host 127.0.0.1          # 在 Isaac-GR00T，需要約 7 GB 顯示記憶體
-uv run scripts/policy.py evaluate datasets/nut/holdout        # 在這個 repo
+uv run scripts/policy.py evaluate datasets/nut/holdout        # 在這個 repo，控制電腦上就有
 ```
 
 `evaluate` 印出預測和示範在 0.2、0.5、1.0 秒後相差幾 mm、幾度，下一行是「停著不動」的誤差。
@@ -146,13 +167,16 @@ uv run scripts/sim_vr.py                                             # 另一個
 |---|---|
 | `layout.py` | state 與 action 每個數字的意思，轉檔、節點與 `modality.json` 都用它 |
 | `episodes.py` | 一份錄檔變成一段示範：對齊時間、挑出完整的一段、剪掉靜止 |
+| `convert.py` | 一批錄檔變成 `train/` 與 `holdout/` |
+| `publish.py`、`hub.py` | 一個任務的資料集和它的說明頁、上傳到 Hugging Face |
 | `lerobot.py` | 寫出 LeRobot v2.1 資料集（GR00T N1.7 只讀第 2 版） |
 | `evaluate.py`、`client.py` | 離線評估、和 GR00T 伺服器通訊 |
 | `node.py` | 操作台的 `policy` 來源 |
-| `gr00t/` | 在 GR00T 的環境裡執行的三支程式 |
+| `gr00t/` | 在 GR00T 的環境裡執行的程式 |
 
 ## 還沒做的事
 
+- 上傳與下載只對假的 Hugging Face 試過，還沒有用真的帳號傳過。
 - 接上真的相機與手臂各確認一次，尤其是頭部相機選定之後的畫面。
 - 在 Thor 上安裝 GR00T 並量推論時間。這裡只在 RTX 5070 上量過，每次 0.14 到 0.51 秒（三台相機、同時有別的工作）。
 - `--fit 24` 與 `--fit 40` 沒有顯示卡可以試。

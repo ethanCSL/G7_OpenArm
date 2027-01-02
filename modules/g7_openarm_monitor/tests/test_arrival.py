@@ -317,6 +317,7 @@ def test_one_check_that_fails_does_not_hide_the_others(capsys):
 def test_it_runs_in_the_repository(capsys, monkeypatch):
     monkeypatch.chdir(Path(__file__).parents[3])
     monkeypatch.setattr(arrival, "unreachable", lambda address, fix: Found(BAD, address, fix))
+    monkeypatch.setattr(arrival, "hugging_face", lambda upload: iter([]))
     assert arrival.main([]) in (0, 1)
     said = capsys.readouterr().out
     for title in ("version", "network", "OptiTrack driver", "cameras", "calibrations"):

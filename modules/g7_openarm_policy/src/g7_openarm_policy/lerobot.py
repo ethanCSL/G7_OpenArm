@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,9 @@ CHUNK = 1000  # episodes per folder
 DATA = "data/chunk-{episode_chunk:03d}/episode_{episode_index:06d}.parquet"
 VIDEO = "videos/chunk-{episode_chunk:03d}/{video_key}/episode_{episode_index:06d}.mp4"
 KEY_FRAMES = 10  # training reads single frames; far apart key frames make that slow
+ENCODING = f"-an -c:v libx264 -preset veryfast -crf 18 -g {KEY_FRAMES} -pix_fmt yuv420p"
+# (source, wanted, goal, fps, height) -> the shape written, as write_video
+Film = Callable[[Path, np.ndarray, Path, int, int], list[int]]
 
 
 def pick(path: Path, wanted: np.ndarray) -> Iterator[np.ndarray]:
@@ -60,8 +63,7 @@ def write_video(source: Path, wanted: np.ndarray, goal: Path, fps: int, height: 
                 size = (image.shape[1], image.shape[0])
                 command = (
                     f"-loglevel error -y -f rawvideo -pix_fmt bgr24 -s {size[0]}x{size[1]} "
-                    f"-r {fps} -i - -an -c:v libx264 -preset veryfast -crf 18 -g {KEY_FRAMES} "
-                    "-pix_fmt yuv420p"
+                    f"-r {fps} -i - {ENCODING}"
                 ).split()
                 encoder = subprocess.Popen([ffmpeg, *command, str(goal)], stdin=subprocess.PIPE)
             assert encoder.stdin
@@ -76,8 +78,16 @@ def write_video(source: Path, wanted: np.ndarray, goal: Path, fps: int, height: 
 
 
 class Writer:
-    def __init__(self, root: Path, cameras: tuple[str, ...], fps: int, height: int = 0) -> None:
+    def __init__(
+        self,
+        root: Path,
+        cameras: tuple[str, ...],
+        fps: int,
+        height: int = 0,
+        film: Film = write_video,
+    ) -> None:
         self.root, self.cameras, self.fps, self.height = root, cameras, fps, height
+        self._film = film
         self.lengths: list[int] = []
         self._episodes: list[dict[str, Any]] = []
         self._tasks: dict[str, int] = {}
@@ -93,7 +103,7 @@ class Writer:
         try:
             for name, goal in goals.items():
                 source, wanted = episode.videos[name], episode.frames[name]
-                shape = write_video(source, wanted, goal, self.fps, self.height)
+                shape = self._film(source, wanted, goal, self.fps, self.height)
                 if self._shapes.setdefault(name, shape) != shape:
                     raise Unusable(f"{name} is {shape[1]}x{shape[0]}, the trials before were not")
         except Unusable:

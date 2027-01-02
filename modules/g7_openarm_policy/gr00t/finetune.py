@@ -4,6 +4,9 @@
     uv run python .../gr00t/finetune.py --base ~/models/gr00t-n1.7 --data .../nut/train \
         --out ~/models/nut --fit 40
 
+--data also takes the name of a dataset on Hugging Face, such as ethanCSL/g7-openarm-nut, as
+`scripts/policy.py upload` and the console send them. It is downloaded first.
+
 --fit is the graphics memory in GB:
 
     40   as NVIDIA does it: the whole action head, AdamW, 32-bit
@@ -13,9 +16,9 @@
          that is added into the weights when a checkpoint is saved
 
 This is GR00T's gr00t/experiment/launch_finetune.py with those changes; all its options work
-here too, e.g. --max-steps 5000 --learning-rate 5e-5 --global-batch-size 16. The cameras and
-kinds of action are chosen in g7_modality.py. A checkpoint is served by GR00T's own
-gr00t/eval/run_gr00t_server.py, whatever --fit was.
+here too, e.g. --max-steps 5000 --learning-rate 5e-5 --global-batch-size 16. The cameras are
+those of the dataset; fewer of them, and the kinds of action, are chosen in g7_modality.py. A
+checkpoint is served by GR00T's own gr00t/eval/run_gr00t_server.py, whatever --fit was.
 """
 
 import argparse
@@ -27,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from g7_data import prepare
 from prepare_base import OPEN_BACKBONE
 
 DEFAULTS = {
@@ -116,7 +120,9 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--base", type=Path, required=True, help="folder of prepare_base.py")
-    parser.add_argument("--data", type=Path, required=True, nargs="+", help="train/ of a dataset")
+    parser.add_argument(
+        "--data", required=True, nargs="+", help="train/ of a dataset, or its name on Hugging Face"
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--fit", type=int, choices=sorted(DEFAULTS), required=True)
     parser.add_argument("--rank", type=int, default=32, help="of LoRA, with --fit 12")
@@ -125,7 +131,7 @@ def main() -> None:
 
     values = {
         "base-model-path": args.base.expanduser(),
-        "dataset-path": os.pathsep.join(str(p.expanduser()) for p in args.data),
+        "dataset-path": os.pathsep.join(map(str, prepare(args.data))),
         "output-dir": args.out.expanduser(),
         "embodiment-tag": "NEW_EMBODIMENT",
         "modality-config-path": Path(__file__).resolve().with_name("g7_modality.py"),

@@ -59,6 +59,7 @@
             <label>每次最長<input name="trial_s" type="number" min="3" max="600" value="60" /><i>秒</i></label>
             <label>重設場景<input name="reset_s" type="number" min="0" max="3600" value="30" /><i>秒</i></label>
             <label class="wide">備註<input name="note" maxlength="500" /></label>
+            <label class="wide check"><input type="checkbox" id="automatic" />收完自動上傳到 Hugging Face</label>
           </form>
         </div>
         <div id="calibrate" class="tab fill" hidden>
@@ -286,6 +287,7 @@
     <script src="scene.js"></script>
     <script src="curves.js"></script>
     <script src="console.js"></script>
+    <script src="upload.js"></script>
     <script src="calibrate.js"></script>
     <script src="drive.js"></script>
     <script src="layout.js"></script>

@@ -179,6 +179,8 @@ uv run scripts/task_monitor.py console --open
 | `logs/recordings/console/trials.json` | 每一筆的任務、秒數、警告與是否保留 |
 | `logs/recordings/console/tasks.json` | 用過的任務，以及各任務不需要的剛體 |
 | `logs/recordings/console/<試驗>.json.gz` | 在頁面回放用的紀錄 |
+| `logs/recordings/console/uploads.json` | 還沒上傳的任務，以及每個任務上次上傳的結果 |
+| `datasets/<名稱>/` | 上傳到 Hugging Face 的資料集，這裡留的一份 |
 | `logs/console/<程式>-<時間>.log` | 頁面啟動的程式的輸出 |
 
 試驗的名稱是任務加上時間，沒有填任務就用 `trial`。
@@ -193,6 +195,29 @@ uv run scripts/task_monitor.py console --open
 ```bash
 uv run scripts/task_monitor.py record --task "倒水"
 ```
+
+### 上傳到 Hugging Face
+
+一輪收完後，這個任務留下的全部試驗會自動轉成可以直接訓練的資料集，傳到 `console.toml` 的 `[upload]` 裡那個帳號，
+每個任務一個私人資料集。原始錄檔和轉好的資料集都留在控制電腦。控制電腦要先登入一次：
+
+```bash
+uv run hf auth login
+```
+
+它會給一個網址和代碼，在瀏覽器登入就好。「收資料」會顯示進度，傳完有連結。如果頁面說 Hugging Face 不讓這次登入寫入，
+到 <https://huggingface.co/settings/tokens> 建一個 Write 的 token，再執行 `uv run hf auth login --force` 貼上。
+
+- 壓影片可能讓手臂控制來不及回應，所以只在沒有收資料、沒有校正、底盤沒有在用，而且手臂停住（`HOLD`）或沒開時才傳。
+  傳到一半開始下一輪或讓手臂跟隨，它會讓開，之後接著做。
+- 相機接在 Thor 時，會先等影片都複製過來。
+- 沒有網路就過 1、5、15、30 分鐘再試。還沒傳完就關掉操作台，下次打開會接著傳。
+- 之後在「試驗」丟掉或救回一筆，資料集也會跟著更新。
+- 沒有填任務的試驗不會上傳。
+- 不想自動上傳，取消「收完自動上傳到 Hugging Face」。「上傳」那一列的「啟動」隨時可以傳目前填的任務，
+  也能用來上傳以前錄好的。
+
+資料集的內容、名稱，以及怎麼拿去訓練，見 [`g7_openarm_policy`](../g7_openarm_policy/README.md)。
 
 ### 相機
 
@@ -403,6 +428,7 @@ uv run scripts/task_monitor.py export logs/recordings/*.npz --out today.html
 | `bodies.js` | 新增或移除剛體 |
 | `places.js` | 選哪台相機在哪裡 |
 | `console.js` | 收資料、程式、相機、試驗清單 |
+| `upload.js` | 上傳的進度與失敗的原因 |
 | `calibrate.js` | 校正 |
 | `drive.js` | 底盤 |
 | `layout.js` | 區塊的位置與大小。預設版面是 `USUAL`，各區塊的最小寬高是 `PANELS` |
@@ -415,6 +441,7 @@ uv run scripts/task_monitor.py export logs/recordings/*.npz --out today.html
 
 ## 還沒做的事
 
+- 上傳只對假的 Hugging Face 試過，還沒有用真的帳號傳過。
 - 三台相機同時接上，以及 ZED 2，都還沒有試過。
 - 在頁面上選相機，實機上只接一台 D435i 試過旋轉和改回，還沒有用三台互換位置。
 - 從頁面啟動 Thor 上的 `real_robot.py` 只用假的 Thor 試過，相機程式在實機上啟動和停止過。

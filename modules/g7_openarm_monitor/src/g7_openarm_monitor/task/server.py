@@ -33,7 +33,7 @@ from .sources import ReplaySource
 PAGE = Path(__file__).parent / "page"
 SCRIPTS = (
     *("core.js", "robot.js", "bodies.js", "places.js", "scene.js", "curves.js"),
-    *("console.js", "calibrate.js", "drive.js", "layout.js", "app.js"),
+    *("console.js", "upload.js", "calibrate.js", "drive.js", "layout.js", "app.js"),
 )
 FILES = {
     "/": ("index.html", "text/html"),

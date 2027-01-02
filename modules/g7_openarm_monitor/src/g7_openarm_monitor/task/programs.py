@@ -36,6 +36,7 @@ KEEP_LINES = 400
 # Three videos are packed while the arms' controller has to answer within 50 ms: the cameras
 # wait for the processor, not the controller.
 CAMERAS_NICE = 10
+UPLOAD_NICE = 19  # it is in no hurry at all
 ANSWER_S = 4.0  # an answer of the arms' controller that takes longer got lost
 ASK_S, HURRY_S = 1.0, 0.3  # how often it is asked, and while somebody waits for the arms
 BASE_MODE = "base-only"
@@ -78,6 +79,7 @@ NAMES = {
     "cameras": "相機程式",
     "recorder": "錄檔程式",
     "link": "網路檢查",
+    "upload": "上傳",
 }
 # Scripts that send commands to the robot: only one of them may run.
 ARM_SCRIPTS = (
@@ -201,6 +203,11 @@ class Child:
     @property
     def code(self) -> int | None:
         return self.process.poll()
+
+    @property
+    def over(self) -> bool:
+        """It has ended, and its last words have been read."""
+        return self.code is not None and not self._reader.is_alive()
 
     def say(self, line: str) -> None:
         assert self.process.stdin
@@ -355,6 +362,8 @@ class Programs:
             return python("task_monitor.py", "cameras", "--console")
         if name == "link":
             return python("dds_link_check.py", "--minutes", "1")
+        if name == "upload":  # uploads.py knows of which task
+            raise ProgramError("上傳要從它自己的按鈕開始")
         if name == "mocap":
             mocap = self.settings.mocap
             setup = [os.path.expanduser(path) for path in mocap.setup]
@@ -467,12 +476,26 @@ class Programs:
             if name == "mocap":
                 self._other = None
 
-    def _launch(self, name: str, command: list[str], options: dict[str, str]) -> None:
+    def upload(self, task: str, recordings: Path, on_line: Callable[[str], bool]) -> None:
+        """Sends the trials of one task to Hugging Face. ``on_line``: as for Child."""
+        command = [sys.executable, str(SCRIPTS / "policy.py"), "upload", str(recordings)]
+        with self._lock:
+            if self.running("upload"):
+                raise ProgramError("已經在上傳了")
+            self._launch("upload", [*command, "--console", f"--only={task}"], {}, on_line)
+
+    def _launch(
+        self,
+        name: str,
+        command: list[str],
+        options: dict[str, str],
+        on_line: Callable[[str], bool] | None = None,
+    ) -> None:
         log = self._logs / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
-        on_line = self._arm_line if name == "arms" else None
         if name == "arms":
             self.arm_status, self._arm_asked = None, float("inf")
-        nice = CAMERAS_NICE if name == "cameras" else 0
+            on_line = self._arm_line
+        nice = {"cameras": CAMERAS_NICE, "upload": UPLOAD_NICE}.get(name, 0)
         try:
             self._children[name] = Child(command, log, self._env(name, options), on_line, nice)
         except OSError as e:
@@ -546,7 +569,7 @@ class Programs:
 
     def close(self) -> None:
         """The console ends: stop what it started, the robot computer's program excepted."""
-        for name in ("link", "recorder", "cameras", "arms", "mocap"):
+        for name in ("upload", "link", "recorder", "cameras", "arms", "mocap"):
             if self.running(name):
                 print(f"stopping {name} ...", flush=True)
                 with contextlib.suppress(ProgramError):
@@ -558,6 +581,11 @@ class Programs:
     def running(self, name: str) -> bool:
         child = self._children.get(name)
         return child is not None and child.code is None
+
+    def ended(self, name: str) -> int | None:
+        """The exit code of the one that was started here last, None while it runs."""
+        child = self._children.get(name)
+        return child.code if child is not None and child.over else None
 
     def options(self, name: str) -> dict[str, str]:
         """What it was last started with."""

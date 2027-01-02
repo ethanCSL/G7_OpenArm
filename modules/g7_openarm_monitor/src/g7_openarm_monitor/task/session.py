@@ -97,7 +97,7 @@ class Trials:
         self.list.append(trial)
         self._save()
 
-    def _find(self, name: str) -> dict[str, Any]:
+    def find(self, name: str) -> dict[str, Any]:
         for trial in reversed(self.list):
             if trial["trial"] == name:
                 return trial
@@ -105,7 +105,7 @@ class Trials:
 
     def keep(self, name: str, kept: bool) -> None:
         """Files are moved to and from discarded/, never deleted."""
-        trial = self._find(name)
+        trial = self.find(name)
         if trial["kept"] == kept:
             return
         for place, file in ((self._raw, f"{name}.npz"), (self._videos, name)):
@@ -119,14 +119,14 @@ class Trials:
 
     def review(self, name: str) -> bytes:
         """The monitor's reports of a trial, gzipped JSON."""
-        self._find(name)
+        self.find(name)
         try:
             return (self._folder / f"{name}.json.gz").read_bytes()
         except OSError as e:
             raise SessionError(f"{name} 沒有留下可以回放的紀錄") from e
 
     def video(self, name: str, camera: str) -> Path:
-        trial = self._find(name)
+        trial = self.find(name)
         if camera not in trial["videos"]:
             raise SessionError(f"這一筆沒有 {camera} 的影片")
         return self._videos / ("." if trial["kept"] else "discarded") / name / f"{camera}.mp4"

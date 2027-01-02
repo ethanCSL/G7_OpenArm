@@ -452,6 +452,9 @@ svg text {
 [data-phase="review"] .meter {
   display: none;
 }
+#collect > * {
+  flex: none; /* what does not fit is scrolled to, and covers nothing */
+}
 #hint {
   display: grid;
   gap: 2px;
@@ -554,6 +557,17 @@ svg text {
 #settings select {
   padding: 0 1px;
   font-size: 13px;
+}
+#settings .check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+#settings .check[hidden] {
+  display: none;
+}
+#hint code {
+  font-size: 12.5px;
 }
 #settings label i {
   position: absolute;

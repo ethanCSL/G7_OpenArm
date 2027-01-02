@@ -13,6 +13,7 @@ dependencies = [
     "g7-openarm-mujoco",
     "g7-openarm-optitrack",
     "g7-openarm-utils",
+    "huggingface-hub",
     "msgpack",
     "numpy",
     "opencv-python",

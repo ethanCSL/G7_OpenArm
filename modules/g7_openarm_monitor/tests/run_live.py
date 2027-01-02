@@ -4,7 +4,8 @@
 
 `console` starts the recorder on the same domains, cameras with test pictures, and a
 stand-in for the arms' controller, so none of it can reach a robot. Its OptiTrack driver is the
-one of fake_motive.Workspace in the folder $G7_PRETENDED_DRIVER; it sees no other.
+one of fake_motive.Workspace in the folder $G7_PRETENDED_DRIVER; it sees no other. It uploads
+only where $HF_ENDPOINT is this computer.
 """
 
 import os
@@ -31,11 +32,14 @@ folder = os.environ.get("G7_PRETENDED_DRIVER")
 
 
 def pretended(*args):
-    """console.toml names the real robot computer and the real driver."""
+    """console.toml names the real robot computer, the real driver and a real account."""
     loaded = load(*args)
     setup = (f"{folder}/ws/install/setup.bash",)
     mocap = replace(loaded.mocap, setup=setup, end_others=bool(folder))
-    return replace(loaded, robot=replace(loaded.robot, ssh=""), mocap=mocap)
+    robot, upload = replace(loaded.robot, ssh=""), loaded.upload
+    if not os.environ.get("HF_ENDPOINT", "").startswith("http://127.0.0.1:"):
+        upload = replace(upload, account="")
+    return replace(loaded, robot=robot, mocap=mocap, upload=upload)
 
 
 def pretended_only(own):

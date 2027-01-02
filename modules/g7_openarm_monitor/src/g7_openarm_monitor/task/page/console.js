@@ -92,6 +92,7 @@ function drawCollect() {
   if (idle && !message && !last) lines.push("每次存一個檔，按鍵同 LeRobot");
   const dark = unfilmed(session);
   if (dark) lines.push(`<span class="warn">${ICONS.warning}${esc(dark)}</span>`);
+  if (idle) lines.push(...uploadLines());
   put($("hint"), lines.filter(Boolean).map((l) => `<span>${l}</span>`).join(""));
 
   const main = $("main");
@@ -137,6 +138,7 @@ const PROGRAMS = {
   cameras: { name: "相機" },
   recorder: { name: "錄檔" },
   link: { name: "網路檢查" },
+  upload: { name: "上傳" },
 };
 
 // [text, level]: what the data say comes before what the program says of itself.
@@ -181,6 +183,7 @@ function programNote(name, one, snap) {
     const lost = Object.keys(recorder.missing ?? {}).filter(needed).length;
     return recorder.state === "recording" ? ["錄製中", "good"] : lost ? [`待命，缺 ${lost} 個訊號`, "wait"] : ["待命", "good"];
   }
+  if (name === "upload") return uploadNote();
   if (one.state === "running") return [one.line || "檢查中", "wait"];
   if (one.code != null) return one.code === 0 ? ["通過，沒有超過 50 ms 的中斷", "good"] : ["沒有通過，請看輸出", "bad"];
   return ["量一分鐘的手臂訊號", "off"];
@@ -243,6 +246,7 @@ function runProgram(name, button) {
   if (one.state === "running") return act({ action: "stop", program: name });
   if (one.state === "outside") return sure(button) && act({ action: "stop", program: name });
   if (name === "robot" && !one.startable) return showOutput(name);
+  if (name === "upload") return act({ action: "upload", what: app.console.upload.due.length ? "stop" : "now" });
   if (!sure(button)) return;
   const { select } = programs[name];
   const options = select ? { [PROGRAMS[name].option[0]]: select.value } : {};
@@ -267,13 +271,15 @@ function drawPrograms(snap) {
     const theirs = name === "mocap" && one.state === "outside";
     if (!go.classList.contains("asking")) {
       const manual = name === "robot" && !one.startable;
-      go.textContent = one.state === "stopping" ? "停止中" : on || theirs ? "停止" : manual ? "怎麼開" : name === "link" ? "檢查" : "啟動";
+      const waits = name === "upload" && app.console.upload.due.length;
+      go.textContent = one.state === "stopping" ? "停止中" : on || theirs ? "停止" : waits ? "取消" : manual ? "怎麼開" : name === "link" ? "檢查" : "啟動";
       if (theirs || (["robot", "arms"].includes(name) && !on && !manual)) go.dataset.sure = "再按一次";
       else delete go.dataset.sure;
     }
     // Data that arrive although nothing was started here come from another terminal or computer.
     const elsewhere = ["robot", "mocap"].includes(name) && one.state !== "running" && one.state !== "stopping" && level === "good";
-    go.hidden = !theirs && (one.state === "outside" || elsewhere);
+    const nowhere = name === "upload" && !app.console.upload.account;
+    go.hidden = nowhere || (!theirs && (one.state === "outside" || elsewhere));
     go.disabled = (theirs && one.other?.state === "ending") || (!mayAct() && !(name === "robot" && !one.startable)) || one.state === "stopping";
     if (name === "arms") {
       el.li.querySelector(".commands").hidden = one.state !== "running" || !one.status;
@@ -457,6 +463,7 @@ function setupConsole() {
   }
   setupChoice();
   setupPlaces();
+  setupUpload();
   setupCalibrate();
   setupDrive();
   $("settings").addEventListener("change", () => store.set("session", sessionSettings()));
@@ -497,6 +504,7 @@ function consoleKey(e) {
 
 function drawConsole(snap) {
   drawCollect();
+  drawUpload();
   drawCalibrate();
   drawDrive(snap);
   drawPrograms(snap);

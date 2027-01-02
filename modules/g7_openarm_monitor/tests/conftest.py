@@ -1,5 +1,5 @@
 """For every test here: these may run on the lab's computers, where console.toml names the real
-robot computer. No test may reach it."""
+robot computer, and which are logged in to Hugging Face. No test may reach either."""
 
 from dataclasses import replace
 
@@ -10,12 +10,13 @@ from g7_openarm_monitor.task import settings
 _load = settings.load
 
 
-def _without_ssh(*args):
+def _alone(*args):
     loaded = _load(*args)
-    return replace(loaded, robot=replace(loaded.robot, ssh=""))
+    robot, upload = replace(loaded.robot, ssh=""), replace(loaded.upload, account="")
+    return replace(loaded, robot=robot, upload=upload)
 
 
-settings.load = _without_ssh  # also for fixtures that live longer than one test
+settings.load = _alone  # also for fixtures that live longer than one test
 
 
 @pytest.fixture

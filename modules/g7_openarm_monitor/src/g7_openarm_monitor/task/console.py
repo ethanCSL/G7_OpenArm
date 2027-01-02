@@ -1,4 +1,5 @@
-"""What the page may do: start and stop programs, collect trials, calibrate, drive the base.
+"""What the page may do: start and stop programs, collect trials and send them to Hugging
+Face, calibrate, drive the base.
 
 Every request names one of the actions below. The person who opened the page with the key
 that `task_monitor.py console` prints can act; anybody else can only watch.
@@ -27,6 +28,7 @@ from .programs import ProgramError, Programs
 from .recorder import read_status
 from .session import IDLE, Session, SessionError, Trials, check_text
 from .settings import ConsoleSettings
+from .uploads import Uploads
 
 READY_S = 10.0  # the recorder hears every stream within this after it starts
 
@@ -62,6 +64,8 @@ class Console:
             lambda line: programs.say("cameras", line),
             lambda: [body for body in self._bodies if self.needs(body)],
         )
+        self.uploads = Uploads(settings.upload, programs, self.trials, recordings)
+        self._collecting = False
         self._lock = threading.RLock()
 
     def may_act(self, key: str | None) -> bool:
@@ -106,9 +110,18 @@ class Console:
             self._excuse(str(asked.get("body")), not asked.get("on"))
         elif action == "keep":
             with self._lock:
-                self.session.keep(str(asked.get("trial")), bool(asked.get("kept")))
+                self.session.keep(name := str(asked.get("trial")), bool(asked.get("kept")))
+                self.uploads.changed(self.trials.find(name).get("task", ""))
+        elif action == "upload":
+            with self._lock:
+                what, on = str(asked.get("what")), bool(asked.get("on"))
+                self.uploads.act(what, self._task, on, self._resting())
         else:
             raise SessionError(f"沒有 {action!r} 這個動作")
+
+    def _resting(self) -> bool:
+        calibrates = self.calibrator is not None and self.calibrator.busy
+        return self.session.phase == IDLE and not calibrates and not self.driver.busy
 
     def _arms(self, command: str) -> None:
         with self._lock:
@@ -180,6 +193,9 @@ class Console:
             self.programs.start(name, options)
             return
         with self._lock:
+            if name == "upload":
+                self.uploads.act("stop", self._task, False, self._resting())
+                return
             if name == "recorder" and self.session.phase != IDLE:
                 raise ProgramError("正在收資料，請先按停止收資料")
             if name == "arms" and self.driver.busy:
@@ -254,11 +270,20 @@ class Console:
                 self.calibrator.step(snap)
             self.driver.step(snap)
             self.bodies.step(self.session.phase == IDLE)
+            self._upload(seen)
+
+    def _upload(self, seen: dict[str, Any] | None) -> None:
+        collecting = self.session.phase != IDLE
+        if self._collecting and not collecting:
+            self.uploads.finished(self.session.settings["task"], self.session.done)
+        self._collecting = collecting
+        self.uploads.step(self._resting(), seen)
 
     def state(self) -> dict[str, Any]:
         with self._lock:
             session, trials = self.session.state(), self.trials.list[-200:]
             calibration = self.calibrator.state() if self.calibrator else None
+            upload, by_hand = self.uploads.state(self._task), self.uploads.command(self._task)
         seen = cameras.read_status(self._previews)
         return {
             "programs": self.programs.state(),
@@ -275,7 +300,8 @@ class Console:
             "tasks": [task for task in self._ignored if task],
             "ignored": self._ignored.get(self._task, []),
             "bodies": self.bodies.state(),
-            "terminal": self.programs.terminal_commands(),
+            "upload": upload,
+            "terminal": self.programs.terminal_commands() | {"upload": by_hand},
         }
 
     def picture(self, name: str) -> bytes | None:
@@ -288,6 +314,8 @@ class Console:
                 if self.session.phase != IDLE:
                     with contextlib.suppress(SessionError, ProgramError):  # e.g. no recorder
                         self.session.finish()
+                    self.uploads.finished(self.session.settings["task"], self.session.done)
+                self.uploads.close()
                 if self.calibrator:
                     self.calibrator.close()
                 self.driver.close()

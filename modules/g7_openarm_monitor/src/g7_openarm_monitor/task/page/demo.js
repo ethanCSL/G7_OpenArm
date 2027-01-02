@@ -14,6 +14,7 @@ function demo(trials) {
     cameras: on(),
     recorder: on(),
     link: { state: "off" },
+    upload: { state: "off" },
   };
   const thorDrives = () =>
     programs.robot.state !== "running" ? null : programs.robot.options.mode ? ["base"] : ["left arm", "right arm"];
@@ -73,6 +74,11 @@ function demo(trials) {
     if (one) one.kept = wanted;
     if (session.last === name && !wanted) session.last = null;
   };
+  const end = () => {
+    session.message = { code: "done", count: session.done };
+    to("idle");
+    if (session.done && sending.automatic) send(session.settings.task);
+  };
   const save = () => {
     const snaps = trial.snaps;
     const share = (body) => snaps.filter((s) => s.streams[body].level < 2).length / snaps.length;
@@ -98,9 +104,35 @@ function demo(trials) {
       session.done += 1;
     }
     if (finishing || session.done >= session.settings.trials) {
-      session.message = { code: "done", count: session.done };
-      to("idle");
+      end();
     } else reset();
+  };
+
+  // To Hugging Face; the addresses are made up.
+  const sending = { account: "ethanCSL", automatic: true, login: true, due: [], why: "", again_s: 0, doing: "", now: {}, failed: null };
+  const sentBefore = {}; // by task
+  let sendingSince = 0;
+  const send = (name) => {
+    Object.assign(sending, { due: [name], doing: name, now: {} });
+    programs.upload = on();
+    sendingSince = now;
+  };
+  const stopSending = () => {
+    Object.assign(sending, { due: [], doing: "", now: {} });
+    programs.upload = { state: "off", code: 0 };
+  };
+  const stepSending = () => {
+    if (!sending.doing) return;
+    const passed = now - sendingSince - 0.6;
+    const good = list.filter((t) => t.kept && t.task === sending.doing);
+    if (passed < 0) return;
+    if (passed < good.length * 0.8) sending.now = { state: "converting", done: Math.floor(passed / 0.8), of: good.length };
+    else if (passed < good.length * 0.8 + 2) sending.now = { state: "sending", trials: good.length, mb: good.length * 2.4 };
+    else {
+      const repo = "ethanCSL/g7-openarm-demo";
+      sentBefore[sending.doing] = { repo, url: "https://huggingface.co/docs/hub/datasets", trials: good.length, left_out: {} };
+      stopSending();
+    }
   };
 
   // The driver's list, and three things more in Motive than were recorded.
@@ -338,11 +370,15 @@ function demo(trials) {
         finishing = true;
         stop();
       } else {
-        session.message = { code: "done", count: session.done };
-        to("idle");
+        end();
       }
     },
     keep: ({ trial: name, kept: wanted }) => keep(name, wanted),
+    upload({ what, on: wanted }) {
+      if (what === "automatic") sending.automatic = wanted;
+      else if (what === "now") send(task);
+      else stopSending();
+    },
     bodies: (asked) => choice[asked.what](asked),
     cameras: (asked) => places[asked.what](asked),
     need({ body, on: wanted }) {
@@ -360,6 +396,7 @@ function demo(trials) {
     },
     stop({ program }) {
       if (program === "arms" && driverBusy()) return driveBase.end();
+      if (program === "upload") return stopSending();
       programs[program] = { ...programs[program], state: "stopping" };
       const { startable } = programs[program];
       setTimeout(() => (programs[program] = { state: "off", code: 0, startable }), 900);
@@ -416,13 +453,14 @@ function demo(trials) {
     session.left = session.phase === "reset" ? (session.paused ? left : Math.max(session.settings.reset_s - (now - since), 0)) : null;
     return structuredClone({
       programs, session, calibration: cal, drive: { ...base, drives: thorDrives() }, bodies: rigid, trials: list, far: null, ignored: without[task],
-      task, tasks: Object.keys(without).filter(Boolean),
+      task, tasks: Object.keys(without).filter(Boolean), upload: { ...sending, sent: sentBefore[task] ?? null },
       cameras: seen(), places: programs.cameras.state === "running" ? setting : null,
       terminal: {
         robot: ROBOT,
         robot_base: `${ROBOT} --base-only`,
         arms: "uv run scripts/real_vr.py --remote-hardware",
         cameras: CAMERA_START,
+        upload: `uv run scripts/policy.py upload --only ${task}`,
       },
     });
   };
@@ -435,6 +473,7 @@ function demo(trials) {
     if (session.phase === "recording" && at === 0) to("recording");
     stepCal();
     stepBase();
+    stepSending();
     const snap = report();
     if (session.phase === "recording") trial.snaps.push(snap);
     hear("console", state());

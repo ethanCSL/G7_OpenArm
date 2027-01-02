@@ -359,6 +359,30 @@ def thor_login(robot: dict[str, Any]) -> Iterator[Found]:
         yield Found(GOOD, f"{robot['ssh']} can be started from the page")
 
 
+def hugging_face(upload: dict[str, Any]) -> Iterator[Found]:
+    """Whether the console can send what was collected."""
+    from huggingface_hub import HfApi, get_token
+
+    if not (account := upload["account"]):
+        yield Found(GOOD, "nothing is sent to Hugging Face ([upload] account is empty)")
+        return
+    login = "uv run hf auth login"
+    if get_token() is None:
+        yield Found(UNSURE, "not logged in to Hugging Face: datasets stay here", login)
+        return
+    try:
+        me = HfApi().whoami()
+    except OSError as e:  # the library's own errors are among them
+        text = str(e).strip().splitlines()[0]
+        yield Found(UNSURE, f"Hugging Face: {text}", f"if the internet works: {login} --force")
+        return
+    if account.lower() in (me["name"].lower(), *(o["name"].lower() for o in me.get("orgs", []))):
+        yield Found(GOOD, f"datasets go to Hugging Face, to {account}")
+    else:
+        who = f"logged in to Hugging Face as {me['name']}, not {account}"
+        yield Found(UNSURE, who, f"{login} --force")
+
+
 def calibration(files: dict[str, Path], now: float | None = None) -> Iterator[Found]:
     now = time.time() if now is None else now
     for what, path in files.items():
@@ -607,6 +631,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ports": ports(),
                 "screen": screen(),
                 "Thor from the page": thor_login(console["robot"]),
+                "Hugging Face": hugging_face(console["upload"]),
                 "calibrations": calibration(
                     {
                         "arm calibration": arms_file,

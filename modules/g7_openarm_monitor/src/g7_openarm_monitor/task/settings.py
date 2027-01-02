@@ -56,11 +56,27 @@ class SessionSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class UploadSettings:
+    account: str
+    private: bool
+    automatic: bool
+
+    def __post_init__(self) -> None:
+        # It becomes part of an address.
+        if not isinstance(self.account, str) or not re.fullmatch(r"([\w.-]+)?", self.account):
+            raise ValueError(f"console.toml: upload.account cannot be {self.account!r}")
+        for name in ("private", "automatic"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"console.toml: upload.{name} must be true or false")
+
+
+@dataclass(frozen=True, slots=True)
 class ConsoleSettings:
     mocap: MocapSettings
     robot: RobotSettings
     cameras: CameraSettings
     session: SessionSettings
+    upload: UploadSettings
 
 
 _SECTIONS = {
@@ -68,6 +84,7 @@ _SECTIONS = {
     "robot": RobotSettings,
     "cameras": CameraSettings,
     "session": SessionSettings,
+    "upload": UploadSettings,
 }
 
 
